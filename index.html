@@ -2453,7 +2453,7 @@ const NB=window.niimbluelib;let client=null,busy=false;
 const msg=(t,bad)=>{$('msg').textContent=t;$('msg').style.color=bad?'var(--bad)':'var(--mute)'};
 const setConn=on=>{$('dot').classList.toggle('on',on);$('stt').textContent=on?'Printer connected':'Printer not connected';$('conn').textContent=on?'Disconnect':'Connect'};
 const inFrame=(()=>{try{return window.self!==window.top}catch(e){return true}})();
-const btOK=()=>NB&&navigator.bluetooth&&NB.NiimbotBluetoothClient.isAvailable()&&!inFrame;
+const btOK=()=>!!(NB&&NB.NiimbotBluetoothClient&&navigator.bluetooth&&window.isSecureContext&&!inFrame);
 
 $('conn').addEventListener('click',async()=>{
   if(client){try{await client.disconnect()}catch(e){}client=null;setConn(false);return}
