@@ -65,6 +65,8 @@ h2{font-size:16px;margin:22px 0 8px}
 #recent li{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0;font:14px ui-monospace,Consolas,monospace}
 #recent button{min-height:40px;font-size:14px;font-family:system-ui,sans-serif}
 details{margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
+textarea{width:100%;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 10px;font:16px/1.4 ui-monospace,Consolas,monospace;color:var(--ink)}
+.row{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .hint{font-size:13px;color:var(--mute)}
 </style>
@@ -78,9 +80,18 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
     <div><label for="lw">Label width (mm)</label><input id="lw" type="number" inputmode="numeric" value="50"></div>
     <div><label for="lh">Label height (mm)</label><input id="lh" type="number" inputmode="numeric" value="30"></div>
     <div><label for="dens">Darkness</label><select id="dens"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
-    <div><label for="task">Printer protocol</label><select id="task"><option value="auto">Auto (detect)</option><option>D110</option><option>B1</option><option>B21_V1</option><option>D110M_V4</option></select></div>
+    <div><label for="task">Printer protocol</label><select id="task"><option value="auto">Auto (detect)</option><option>D110</option><option selected>B1</option><option>B21_V1</option><option>D110M_V4</option></select></div>
     <div><label for="dir">Print direction</label><select id="dir"><option value="top">top (B21S default)</option><option value="left">left (rotated)</option></select></div>
   </div>
+  <h2>Dropdown lists</h2>
+  <p class="hint">One item per line. Tap Save lists and the dropdowns update straight away.</p>
+  <div class="grid">
+    <div><label for="lSize">Sizes</label><textarea id="lSize" rows="9"></textarea></div>
+    <div><label for="lGrade">Grades</label><textarea id="lGrade" rows="9"></textarea></div>
+    <div><label for="lTreat">Treatments</label><textarea id="lTreat" rows="5"></textarea></div>
+    <div><label for="lLen">Lengths (m)</label><textarea id="lLen" rows="5"></textarea></div>
+  </div>
+  <div class="row"><button id="saveL" type="button">Save lists</button><button id="resetL" type="button">Reset to defaults</button></div>
   <p class="hint">B21S prints at 8 dots per mm. If the label comes out sideways or cut off, try the other print direction or swap width and height. Needs Chrome on Android (Bluetooth on). If printing isn't available here, long-press the preview to save the image and print it from the Niimbot app.</p>
 </details>
 </main>
@@ -2409,12 +2420,18 @@ const SIZES=["190x45","90x70","70x35","90x35","90x45","70x45","120x35","140x35"]
 const GRADES=["MGP10","MGP12","F5","F7","F4"];
 const TREATS=["H2","H3","UT"];
 const LENS=[];for(let v=18;v<=72;v+=3)LENS.push(v%10?(v/10).toFixed(1):String(v/10));
-const fill=(el,arr)=>el.innerHTML=arr.map(v=>`<option>${v}</option>`).join('');
-fill($('size'),SIZES);fill($('grade'),GRADES);fill($('treat'),TREATS);fill($('len'),LENS);
-$('len').value='6';
 
 const store={get(k,d){try{const v=localStorage.getItem('tl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tl_'+k,JSON.stringify(v))}catch(e){}}};
 const FIELDS=['size','grade','treat','len','copies','lw','lh','dens','dir','task'];
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const fill=(el,arr)=>{const cur=el.value;el.innerHTML=arr.map(v=>`<option>${esc(v)}</option>`).join('');if(arr.includes(cur))el.value=cur};
+const DEF={size:SIZES,grade:GRADES,treat:TREATS,len:LENS};
+const LT={size:'lSize',grade:'lGrade',treat:'lTreat',len:'lLen'};
+let lists=Object.assign({},DEF,store.get('lists',{}));
+function applyLists(){for(const k in LT){fill($(k),lists[k]);$(LT[k]).value=lists[k].join('\n')}}
+applyLists();$('len').value=lists.len.includes('6')?'6':lists.len[0];
+$('saveL').addEventListener('click',()=>{for(const k in LT){const a=[...new Set($(LT[k]).value.split('\n').map(x=>x.trim()).filter(Boolean))];if(a.length)lists[k]=a}store.set('lists',lists);applyLists();refresh();msg('Lists saved on this phone.')});
+$('resetL').addEventListener('click',()=>{lists=Object.assign({},DEF);store.set('lists',{});applyLists();refresh();msg('Lists reset to defaults.')});
 const saved=store.get('sel',{});for(const f of FIELDS)if(saved[f]!=null)$(f).value=saved[f];
 let recent=store.get('recent',[]);
 
