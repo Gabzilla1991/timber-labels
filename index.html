@@ -78,6 +78,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
     <div><label for="lw">Label width (mm)</label><input id="lw" type="number" inputmode="numeric" value="50"></div>
     <div><label for="lh">Label height (mm)</label><input id="lh" type="number" inputmode="numeric" value="30"></div>
     <div><label for="dens">Darkness</label><select id="dens"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
+    <div><label for="task">Printer protocol</label><select id="task"><option value="auto">Auto (detect)</option><option>D110</option><option>B1</option><option>B21_V1</option><option>D110M_V4</option></select></div>
     <div><label for="dir">Print direction</label><select id="dir"><option value="top">top (B21S default)</option><option value="left">left (rotated)</option></select></div>
   </div>
   <p class="hint">B21S prints at 8 dots per mm. If the label comes out sideways or cut off, try the other print direction or swap width and height. Needs Chrome on Android (Bluetooth on). If printing isn't available here, long-press the preview to save the image and print it from the Niimbot app.</p>
@@ -2413,7 +2414,7 @@ fill($('size'),SIZES);fill($('grade'),GRADES);fill($('treat'),TREATS);fill($('le
 $('len').value='6';
 
 const store={get(k,d){try{const v=localStorage.getItem('tl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tl_'+k,JSON.stringify(v))}catch(e){}}};
-const FIELDS=['size','grade','treat','len','copies','lw','lh','dens','dir'];
+const FIELDS=['size','grade','treat','len','copies','lw','lh','dens','dir','task'];
 const saved=store.get('sel',{});for(const f of FIELDS)if(saved[f]!=null)$(f).value=saved[f];
 let recent=store.get('recent',[]);
 
@@ -2451,7 +2452,9 @@ $('qty').addEventListener('focus',e=>e.target.select());
 /* ---- printer ---- */
 const NB=window.niimbluelib;let client=null,busy=false;
 const msg=(t,bad)=>{$('msg').textContent=t;$('msg').style.color=bad?'var(--bad)':'var(--mute)'};
-const setConn=on=>{$('dot').classList.toggle('on',on);$('stt').textContent=on?'Printer connected':'Printer not connected';$('conn').textContent=on?'Disconnect':'Connect'};
+const detected=()=>{try{const m=client.getModelMetadata();return {model:m?m.model:'unknown model',task:client.getPrintTaskType()}}catch(e){return {model:'unknown model',task:undefined}}};
+const taskName=()=>$('task').value!=='auto'?$('task').value:(detected().task||'D110');
+const setConn=on=>{$('dot').classList.toggle('on',on);$('stt').textContent=on?('Connected: '+detected().model+' · protocol '+taskName()):'Printer not connected';$('conn').textContent=on?'Disconnect':'Connect'};
 const inFrame=(()=>{try{return window.self!==window.top}catch(e){return true}})();
 const btOK=()=>!!(NB&&NB.NiimbotBluetoothClient&&navigator.bluetooth&&window.isSecureContext&&!inFrame);
 
@@ -2473,15 +2476,14 @@ async function printLabel(s){
   busy=true;$('print').disabled=true;msg('Printing…');
   const copies=+$('copies').value||1;
   const cv=draw(s);
-  let task;
+  let task;const name=taskName();
   try{
     const enc=NB.ImageEncoder.encodeCanvas(cv,NB.PageColorType?NB.PageColorType.SingleColor:undefined,$('dir').value);
-    const name=client.getPrintTaskType()||'B21_V1';
     task=client.protocol.newPrintTask(name,{totalPages:copies,statusPollIntervalMs:100,statusTimeoutMs:8000,density:+$('dens').value});
     await task.printInit();await task.printPage(enc,copies);await task.waitForPageFinished();await task.waitForFinished();
     msg('Printed: '+codeOf(s));
     recent=[s,...recent.filter(r=>codeOf(r)!==codeOf(s))].slice(0,12);store.set('recent',recent);showRecent();
-  }catch(e){msg('Print failed: '+(e.message||e),true)}
+  }catch(e){msg('Print failed ('+name+'): '+(e.message||e)+'. Try another "Printer protocol" in Label settings, then Disconnect and Connect again.',true)}
   finally{try{task&&await task.printEnd()}catch(e){}busy=false;$('print').disabled=false;refresh()}
 }
 $('print').addEventListener('click',()=>printLabel(sel()));
@@ -2494,6 +2496,7 @@ function showRecent(){
 $('recent').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const r=recent[+i];
   for(const f of ['size','grade','treat','len'])$(f).value=r[f];$('qty').value=r.qty;refresh();printLabel(r)});
 
+$('task').addEventListener('change',()=>setConn(!!client));
 showRecent();refresh();
 if(!btOK())msg(inFrame?'Printing is blocked inside the Claude viewer. Open this page from its own https link in Chrome to print.':(!window.isSecureContext?'Printing needs an https link. Opened as a local file, Chrome blocks Bluetooth.':'This browser has no Web Bluetooth. Use Chrome on Android.'),true);
 }
