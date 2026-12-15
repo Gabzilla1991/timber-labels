@@ -37,25 +37,29 @@ a{color:inherit}
 <div class="row"><button id="copy" type="button">Copy for Excel</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
 
 <style>
-.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
 .sum div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
 .sum b{display:block;font-size:26px;line-height:1.1}
 .sum span{font-size:13px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:13px;color:var(--mute);font-weight:600}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:6px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 td button{min-height:36px;font-size:13px;padding:0 10px}
 .scroll{overflow-x:auto}
 </style>
-<div class="sum"><div><b id="sPacks">0</b><span>packs scanned</span></div><div><b id="sProd">0</b><span>products</span></div><div><b id="sPcs">0</b><span>total pieces</span></div></div>
+<div class="sum"><div><b id="sPacks">0</b><span>packs scanned</span></div><div><b id="sProd">0</b><span>products</span></div></div>
 
 <h2>Totals by product</h2>
 <div class="scroll"><table><thead><tr><th>Product</th><th>Packs</th><th>Pieces</th></tr></thead><tbody id="tot"></tbody></table></div>
 
-<h2>Every scan</h2>
+<details id="all"><summary>Show all scans (<span id="nAll">0</span>)</summary>
 <div class="scroll"><table><thead><tr><th>Time</th><th>Product</th><th>Qty</th><th></th></tr></thead><tbody id="log"></tbody></table></div>
 <p class="hint" id="empty">No scans yet.</p>
+</details>
+<p class="hint" style="margin-top:18px"><a href="compare.html">Compare two counts →</a></p>
 </main>
 
 <script>
@@ -112,12 +116,12 @@ function totals(){
 }
 function render(){
   const t=totals();
-  $('sPacks').textContent=rows.length;$('sProd').textContent=t.length;$('sPcs').textContent=t.reduce((a,b)=>a+b.pcs,0);
+  $('sPacks').textContent=rows.length;$('sProd').textContent=t.length;
   $('tot').innerHTML=t.map(()=>`<tr><td></td><td class="n"></td><td class="n"></td></tr>`).join('');
   [...$('tot').rows].forEach((tr,i)=>{tr.cells[0].textContent=t[i].product;tr.cells[1].textContent=t[i].packs;tr.cells[2].textContent=t[i].pcs});
   $('log').innerHTML=rows.map((r,i)=>`<tr><td></td><td></td><td class="n"></td><td><button type="button" data-i="${i}">Delete</button></td></tr>`).join('');
   [...$('log').rows].forEach((tr,i)=>{tr.cells[0].textContent=rows[i].ts.split(' ')[1]||rows[i].ts;tr.cells[1].textContent=rows[i].product;tr.cells[2].textContent=rows[i].qty});
-  $('empty').style.display=rows.length?'none':'';
+  $('empty').style.display=rows.length?'none':'';$('nAll').textContent=rows.length;
 }
 const COLS=['Scanned at','Type','Product','Code','Size','Grade','Treatment','Length (m)','Qty','Raw scan'];
 const asRows=()=>[...rows].reverse().map(r=>[r.ts,r.type,r.product,r.code,r.size,r.grade,r.treat,r.len,r.qty,r.raw]);
