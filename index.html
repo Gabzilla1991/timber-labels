@@ -2493,7 +2493,16 @@ $('conn').addEventListener('click',async()=>{
       return orig(srv)};
     client.on('disconnect',()=>{client=null;setConn(false)});
     msg('Pick your printer in the list…');
-    const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'B'},{namePrefix:'D'},{namePrefix:'N'},{namePrefix:'H'},{namePrefix:'M'},{namePrefix:'A'},{namePrefix:'K'},{namePrefix:'P'},{namePrefix:'C'},{namePrefix:'E'},{namePrefix:'T'},{namePrefix:'S'},{services:[SVC]}],optionalServices:[SVC]});
+    const tries=[
+      {filters:[{services:[SVC]}],optionalServices:[SVC]},
+      {filters:[{namePrefix:'B21'},{namePrefix:'B1'},{namePrefix:'B3'},{namePrefix:'D1'}],optionalServices:[SVC]},
+      {acceptAllDevices:true,optionalServices:[SVC]}];
+    let dev,lastErr;
+    for(const o of tries){
+      try{dev=await navigator.bluetooth.requestDevice(o);break}
+      catch(e){lastErr=e;const n=e&&e.name;if(n==='NotFoundError'&&/cancel/i.test(e.message||''))throw e;if(n==='SecurityError')throw e}
+    }
+    if(!dev)throw lastErr;
     msg('Connecting to '+(dev.name||'printer')+'…');
     await client.connect({authorizedDevice:dev});setConn(true);msg('Connected. Ready to print.');
   }catch(e){client=null;setConn(false);
