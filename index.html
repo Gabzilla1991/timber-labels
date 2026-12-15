@@ -49,11 +49,20 @@ select,input{width:100%;min-height:50px;border-radius:10px;border:1px solid var(
 #print:disabled{opacity:.5}
 #msg{min-height:22px;margin-top:8px;font-size:14px;text-align:center}
 </style>
+<style>
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.tabs button{border:0;border-radius:0;background:var(--card);font-weight:600;color:var(--mute)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.span2{grid-column:1/-1}
+[hidden]{display:none!important}
+</style>
+<div class="tabs" role="group" aria-label="Label type"><button type="button" id="mT" aria-pressed="true">Timber</button><button type="button" id="mI" aria-pressed="false">Sheets &amp; items</button></div>
 <div class="grid">
-  <div><label for="size">Size</label><select id="size"></select></div>
-  <div><label for="grade">Grade</label><select id="grade"></select></div>
-  <div><label for="treat">Treatment</label><select id="treat"></select></div>
-  <div><label for="len">Length (m)</label><select id="len"></select></div>
+  <div class="tf"><label for="size">Size</label><select id="size"></select></div>
+  <div class="tf"><label for="grade">Grade</label><select id="grade"></select></div>
+  <div class="tf"><label for="treat">Treatment</label><select id="treat"></select></div>
+  <div class="tf"><label for="len">Length (m)</label><select id="len"></select></div>
+  <div class="if span2" hidden><label for="item">Product</label><select id="item"></select></div>
   <div><label for="qty">Pieces in pack</label><input id="qty" type="number" inputmode="numeric" min="1" placeholder="Type qty"></div>
   <div><label for="copies">Copies</label><select id="copies"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
 </div>
@@ -93,6 +102,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
     <div><label for="lTreat">Treatments</label><textarea id="lTreat" rows="5"></textarea></div>
     <div><label for="lLen">Lengths (m)</label><textarea id="lLen" rows="5"></textarea></div>
   </div>
+  <div><label for="lItems">Sheets &amp; items: code | name | size | pack qty (one per line)</label><textarea id="lItems" rows="10"></textarea></div>
   <div class="row"><button id="saveL" type="button">Save lists</button><button id="resetL" type="button">Reset to defaults</button></div>
   <p class="hint">B21S prints at 8 dots per mm. If the label comes out sideways or cut off, try the other print direction or swap width and height. Needs Chrome on Android (Bluetooth on). If printing isn't available here, long-press the preview to save the image and print it from the Niimbot app.</p>
 </details>
@@ -2421,24 +2431,60 @@ const $=id=>document.getElementById(id);
 const SIZES=["190x45","90x70","70x35","90x35","90x45","70x45","120x35","140x35"];
 const GRADES=["MGP10","MGP12","F5","F7","F4"];
 const TREATS=["H2","H3","UT"];
+const ITEMS=`71007360822|Red Tongue|3600x800x22|30
+7100630819|Yellow Tongue|3600x800x19|30
+MAG270060018|Magnum Board|2700x600x18|15
+405592|Scyon (Green corner)|2700x600x19|20
+405593|Scyon (Grey corner)|2400x600x22|20
+0710690|Scyon interior (black/grey)|2400x600x22|10
+6307270619|Scyon Interior (Concrete grey)|2700x600x19|10
+6307270620|Scyon exterior (Blue)|2700x600x19|10
+7209292409|OSB|2440x900x6mm|80
+7209292412|OSB|2440x1200x6mm|80
+7209292709|OSB|2745x900x6mm|80
+7209292712|OSB|2745x1200x6mm|80
+7209293009|OSB|3050x900x6mm|80
+7209293012|OSB|3050x1200x6mm|80
+7203240940|Hardwood brace ply|2440x900x4mm|80
+7203270940|Hardwood brace ply|2745x900x4mm|80
+7203271240|Hardwood brace ply|2745x1200x4mm|80
+7205241212|CD Structural Ply|2400x1200 12mm|10
+7207241218|T&G Ply Flooring|2400x1200 17mm|10`.split('\n');
+const parseItem=l=>{const[code,name,size,qty]=l.split('|').map(x=>(x||'').trim());return code?{code,name:name||code,size:size||'',qty:qty||''}:null};
 const LENS=[];for(let v=18;v<=72;v+=3)LENS.push(v%10?(v/10).toFixed(1):String(v/10));
 
 const store={get(k,d){try{const v=localStorage.getItem('tl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tl_'+k,JSON.stringify(v))}catch(e){}}};
-const FIELDS=['size','grade','treat','len','copies','lw','lh','dens','dir','task','ox','pad'];
+const FIELDS=['item','size','grade','treat','len','copies','lw','lh','dens','dir','task','ox','pad'];
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const fill=(el,arr)=>{const cur=el.value;el.innerHTML=arr.map(v=>`<option>${esc(v)}</option>`).join('');if(arr.includes(cur))el.value=cur};
-const DEF={size:SIZES,grade:GRADES,treat:TREATS,len:LENS};
+const DEF={size:SIZES,grade:GRADES,treat:TREATS,len:LENS,items:ITEMS};
 const LT={size:'lSize',grade:'lGrade',treat:'lTreat',len:'lLen'};
 let lists=Object.assign({},DEF,store.get('lists',{}));
-function applyLists(){for(const k in LT){fill($(k),lists[k]);$(LT[k]).value=lists[k].join('\n')}}
+let items=[];
+function applyLists(){for(const k in LT){fill($(k),lists[k]);$(LT[k]).value=lists[k].join('\n')}
+  items=lists.items.map(parseItem).filter(Boolean);const cur=$('item').value;
+  $('item').innerHTML=items.map((it,i)=>`<option value="${esc(it.code)}">${esc(it.name+' '+it.size)}</option>`).join('');
+  if(items.some(it=>it.code===cur))$('item').value=cur;
+  $('lItems').value=lists.items.map(l=>l.split('|').map(x=>x.trim()).join(' | ')).join('\n')}
 applyLists();$('len').value=lists.len.includes('6')?'6':lists.len[0];
-$('saveL').addEventListener('click',()=>{for(const k in LT){const a=[...new Set($(LT[k]).value.split('\n').map(x=>x.trim()).filter(Boolean))];if(a.length)lists[k]=a}store.set('lists',lists);applyLists();refresh();msg('Lists saved on this phone.')});
+$('saveL').addEventListener('click',()=>{for(const k in LT){const a=[...new Set($(LT[k]).value.split('\n').map(x=>x.trim()).filter(Boolean))];if(a.length)lists[k]=a}
+  const ia=$('lItems').value.split('\n').map(x=>x.trim()).filter(x=>parseItem(x));if(ia.length)lists.items=ia;
+  store.set('lists',lists);applyLists();refresh();msg('Lists saved on this phone.')});
 $('resetL').addEventListener('click',()=>{lists=Object.assign({},DEF);store.set('lists',{});applyLists();refresh();msg('Lists reset to defaults.')});
 const saved=store.get('sel',{});for(const f of FIELDS)if(saved[f]!=null)$(f).value=saved[f];
 let recent=store.get('recent',[]);
 
-const sel=()=>({size:$('size').value,grade:$('grade').value,treat:$('treat').value,len:$('len').value,qty:$('qty').value.trim()});
-const codeOf=s=>[s.size,s.grade,s.treat,s.len,s.qty].join(' | ');
+let mode=store.get('mode','timber');
+const curItem=()=>items.find(it=>it.code===$('item').value)||items[0]||{code:'',name:'',size:'',qty:''};
+const sel=()=>{const q=$('qty').value.trim();if(mode==='item'){const it=curItem();return {t:'item',code:it.code,name:it.name,dim:it.size,qty:q}}
+  return {size:$('size').value,grade:$('grade').value,treat:$('treat').value,len:$('len').value,qty:q}};
+const codeOf=s=>s.t==='item'?['ITEM',s.code,s.qty].join('|'):[s.size,s.grade,s.treat,s.len,s.qty].join(' | ');
+const labelOf=s=>s.t==='item'?(s.name+' '+s.dim+' | '+s.qty):codeOf(s);
+function setMode(m,keepQty){mode=m;store.set('mode',m);$('mT').setAttribute('aria-pressed',m==='timber');$('mI').setAttribute('aria-pressed',m==='item');
+  document.querySelectorAll('.tf').forEach(e=>e.hidden=m!=='timber');document.querySelectorAll('.if').forEach(e=>e.hidden=m!=='item');
+  if(!keepQty)$('qty').value=m==='item'?curItem().qty:'';refresh()}
+$('mT').addEventListener('click',()=>setMode('timber'));$('mI').addEventListener('click',()=>setMode('item'));
+$('item').addEventListener('change',()=>{$('qty').value=curItem().qty;refresh()});
 
 const canvas=document.createElement('canvas');
 function draw(s){
@@ -2449,11 +2495,14 @@ function draw(s){
   const m=Math.round(Math.max(0,+$('pad').value||0)*8);
   c.save();c.translate(Math.round((+$('ox').value||0)*8),0);
   const qr=qrcode(0,'M');qr.addData(codeOf(s));qr.make();
-  const n=qr.getModuleCount(),qs=Math.min(H-2*m,W*0.5),cell=Math.floor(qs/n),q=cell*n,qy=Math.round((H-q)/2);
+  const n=qr.getModuleCount(),qs=Math.min(H-2*m,W*(s.t==='item'?0.42:0.5)),cell=Math.floor(qs/n),q=cell*n,qy=Math.round((H-q)/2);
   for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(qr.isDark(r,k))c.fillRect(m+k*cell,qy+r*cell,cell,cell);
   const x=m+q+m,tw=W-x-m;
-  const lines=[[s.size,1.25],[s.grade+'  '+s.treat,1],[s.len+' m',1],['QTY '+(s.qty||'—'),1.1]];
-  const base=(H-2*m)/5;
+  const base0=(H-2*m)/5;c.font=`bold ${base0}px Arial,Helvetica,sans-serif`;
+  let nm=[[s.name,1]];
+  if(s.t==='item'&&c.measureText(s.name).width>tw){const w=s.name.split(' ');let best=null;for(let i=1;i<w.length;i++){const a=w.slice(0,i).join(' '),b=w.slice(i).join(' '),mx=Math.max(c.measureText(a).width,c.measureText(b).width);if(!best||mx<best[0])best=[mx,a,b]}if(best)nm=[[best[1],0.85],[best[2],0.85]]}
+  const lines=s.t==='item'?[...nm,[s.dim,0.95],[s.code,0.85],['QTY '+(s.qty||'—'),1.1]]:[[s.size,1.25],[s.grade+'  '+s.treat,1],[s.len+' m',1],['QTY '+(s.qty||'—'),1.1]];
+  const base=s.t==='item'&&nm.length>1?(H-2*m)/5.6:(H-2*m)/5;
   let y=m;
   for(const[t,k] of lines){
     let fs=base*k;c.font=`bold ${fs}px Arial,Helvetica,sans-serif`;
@@ -2528,7 +2577,7 @@ async function printLabel(s){
     const enc=NB.ImageEncoder.encodeCanvas(cv,NB.PageColorType?NB.PageColorType.SingleColor:undefined,$('dir').value);
     task=client.protocol.newPrintTask(name,{totalPages:copies,statusPollIntervalMs:100,statusTimeoutMs:8000,density:+$('dens').value});
     await task.printInit();await task.printPage(enc,copies);await task.waitForPageFinished();await task.waitForFinished();
-    msg('Printed: '+codeOf(s));
+    msg('Printed: '+labelOf(s));
     recent=[s,...recent.filter(r=>codeOf(r)!==codeOf(s))].slice(0,12);store.set('recent',recent);showRecent();
   }catch(e){msg('Print failed ('+name+'): '+(e.message||e)+'. Try another "Printer protocol" in Label settings, then Disconnect and Connect again.',true)}
   finally{try{task&&await task.printEnd()}catch(e){}busy=false;$('print').disabled=false;refresh()}
@@ -2538,13 +2587,13 @@ $('print').addEventListener('click',()=>printLabel(sel()));
 function showRecent(){
   $('nore').style.display=recent.length?'none':'';
   $('recent').innerHTML=recent.map((r,i)=>`<li><span></span><button type="button" data-i="${i}">Reprint</button></li>`).join('');
-  [...$('recent').querySelectorAll('span')].forEach((sp,i)=>sp.textContent=codeOf(recent[i]));
+  [...$('recent').querySelectorAll('span')].forEach((sp,i)=>sp.textContent=labelOf(recent[i]));
 }
 $('recent').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const r=recent[+i];
-  for(const f of ['size','grade','treat','len'])$(f).value=r[f];$('qty').value=r.qty;refresh();printLabel(r)});
+  if(r.t==='item'){$('item').value=r.code;$('qty').value=r.qty;setMode('item',true)}else{for(const f of ['size','grade','treat','len'])$(f).value=r[f];$('qty').value=r.qty;setMode('timber',true)}printLabel(r)});
 
 $('task').addEventListener('change',()=>setConn(!!client));
-showRecent();refresh();
+showRecent();setMode(mode,true);if(mode==='item'&&!$('qty').value)$('qty').value=curItem().qty,refresh();
 if(!btOK())msg(inFrame?'Printing is blocked inside the Claude viewer. Open this page from its own https link in Chrome to print.':(!window.isSecureContext?'Printing needs an https link. Opened as a local file, Chrome blocks Bluetooth.':'This browser has no Web Bluetooth. Use Chrome on Android.'),true);
 }
 </script>
