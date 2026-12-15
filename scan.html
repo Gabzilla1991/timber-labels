@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stocktake scan log</title>
+<meta name="claude:search" content="A stocktake scan log for a timber yard. Point a barcode scanner or Zebra handheld at the page, scan pack labels, and it builds a running list with totals per product, then copies the list ready to paste into Excel or saves it as a CSV file.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#15130f);--card:light-dark(#fff,#211e18);--ink:light-dark(#1a1712,#f1ece2);--mute:light-dark(#6b6457,#a69e8e);--line:light-dark(#d9d2c4,#3a352c);--acc:#e8641b;--ok:#1f9d55;--bad:#d23b2b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:22px;line-height:1.1;margin:4px 0 4px}
+h2{font-size:16px;margin:20px 0 8px}
+button,input{font:inherit;font-size:17px;color:var(--ink)}
+button{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.hint{font-size:13px;color:var(--mute);margin:0}
+#scan{width:100%;min-height:64px;margin-top:12px;border-radius:12px;border:2px solid var(--acc);background:var(--card);padding:0 14px;font:600 18px ui-monospace,Consolas,monospace}
+#last{min-height:24px;margin-top:8px;font-size:15px;text-align:center}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.row button{flex:1 1 140px}
+#copy{background:var(--acc);color:#fff;border:0;font-weight:700}
+a{color:inherit}
+</style>
+<h1>Stocktake scan log</h1>
+<p class="hint">Tap the orange box, then scan pack labels. Each scan adds a line. Saved on this device until you clear it. <a href="./">← Label printer</a></p>
+<input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan here…" aria-label="Scan input">
+<div id="last"></div>
+<div class="row"><button id="copy" type="button">Copy for Excel</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
+
+<style>
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.sum b{display:block;font-size:26px;line-height:1.1}
+.sum span{font-size:13px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td button{min-height:36px;font-size:13px;padding:0 10px}
+.scroll{overflow-x:auto}
+</style>
+<div class="sum"><div><b id="sPacks">0</b><span>packs scanned</span></div><div><b id="sProd">0</b><span>products</span></div><div><b id="sPcs">0</b><span>total pieces</span></div></div>
+
+<h2>Totals by product</h2>
+<div class="scroll"><table><thead><tr><th>Product</th><th>Packs</th><th>Pieces</th></tr></thead><tbody id="tot"></tbody></table></div>
+
+<h2>Every scan</h2>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Product</th><th>Qty</th><th></th></tr></thead><tbody id="log"></tbody></table></div>
+<p class="hint" id="empty">No scans yet.</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const ITEMS=`71007360822|Red Tongue|3600x800x22
+7100630819|Yellow Tongue|3600x800x19
+MAG270060018|Magnum Board|2700x600x18
+405592|Scyon (Green corner)|2700x600x19
+405593|Scyon (Grey corner)|2400x600x22
+0710690|Scyon interior (black/grey)|2400x600x22
+6307270619|Scyon Interior (Concrete grey)|2700x600x19
+6307270620|Scyon exterior (Blue)|2700x600x19
+7209292409|OSB|2440x900x6mm
+7209292412|OSB|2440x1200x6mm
+7209292709|OSB|2745x900x6mm
+7209292712|OSB|2745x1200x6mm
+7209293009|OSB|3050x900x6mm
+7209293012|OSB|3050x1200x6mm
+7203240940|Hardwood brace ply|2440x900x4mm
+7203270940|Hardwood brace ply|2745x900x4mm
+7203271240|Hardwood brace ply|2745x1200x4mm
+7205241212|CD Structural Ply|2400x1200 12mm
+7207241218|T&G Ply Flooring|2400x1200 17mm`.split('\n').map(l=>l.split('|'));
+const store={get(k,d){try{const v=localStorage.getItem('sl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('sl_'+k,JSON.stringify(v))}catch(e){}}};
+/* custom items saved by the label printer page on this device */
+try{const L=JSON.parse(localStorage.getItem('tl_lists')||'{}');if(L.items)for(const l of L.items){const p=l.split('|').map(x=>x.trim());if(p[0]&&!ITEMS.some(i=>i[0]===p[0]))ITEMS.push([p[0],p[1]||p[0],p[2]||''])}}catch(e){}
+let rows=store.get('rows',[]);
+
+function parse(raw){
+  const t=raw.trim();if(!t)return null;
+  const p=t.split('|').map(x=>x.trim());
+  const now=new Date();const ts=now.toLocaleDateString('en-AU')+' '+now.toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  if(p[0].toUpperCase()==='ITEM'&&p.length>=3){
+    const it=ITEMS.find(i=>i[0]===p[1]);
+    return {ts,type:'Item',code:p[1],product:it?(it[1]+' '+it[2]):'Unknown code '+p[1],size:it?it[2]:'',grade:'',treat:'',len:'',qty:p[2],raw:t};
+  }
+  if(p.length>=5){
+    return {ts,type:'Timber',code:'',product:`${p[0]} ${p[1]} ${p[2]} ${p[3]}m`,size:p[0],grade:p[1],treat:p[2],len:p[3],qty:p[4],raw:t};
+  }
+  return {ts,type:'Other',code:t,product:t,size:'',grade:'',treat:'',len:'',qty:'',raw:t};
+}
+const last=(t,bad)=>{$('last').textContent=t;$('last').style.color=bad?'var(--bad)':'var(--ok)'};
+function add(raw){
+  const r=parse(raw);if(!r)return;
+  rows.unshift(r);store.set('rows',rows);render();
+  last((r.type==='Other'?'Unrecognised: ':'Added: ')+r.product+(r.qty?' × '+r.qty:''),r.type==='Other');
+  try{navigator.vibrate&&navigator.vibrate(r.type==='Other'?[80,60,80]:40)}catch(e){}
+}
+function totals(){
+  const m=new Map();
+  for(const r of rows){const k=r.product;const o=m.get(k)||{product:k,packs:0,pcs:0};o.packs++;o.pcs+=(+r.qty||0);m.set(k,o)}
+  return [...m.values()].sort((a,b)=>a.product.localeCompare(b.product));
+}
+function render(){
+  const t=totals();
+  $('sPacks').textContent=rows.length;$('sProd').textContent=t.length;$('sPcs').textContent=t.reduce((a,b)=>a+b.pcs,0);
+  $('tot').innerHTML=t.map(()=>`<tr><td></td><td class="n"></td><td class="n"></td></tr>`).join('');
+  [...$('tot').rows].forEach((tr,i)=>{tr.cells[0].textContent=t[i].product;tr.cells[1].textContent=t[i].packs;tr.cells[2].textContent=t[i].pcs});
+  $('log').innerHTML=rows.map((r,i)=>`<tr><td></td><td></td><td class="n"></td><td><button type="button" data-i="${i}">Delete</button></td></tr>`).join('');
+  [...$('log').rows].forEach((tr,i)=>{tr.cells[0].textContent=rows[i].ts.split(' ')[1]||rows[i].ts;tr.cells[1].textContent=rows[i].product;tr.cells[2].textContent=rows[i].qty});
+  $('empty').style.display=rows.length?'none':'';
+}
+const COLS=['Scanned at','Type','Product','Code','Size','Grade','Treatment','Length (m)','Qty','Raw scan'];
+const asRows=()=>[...rows].reverse().map(r=>[r.ts,r.type,r.product,r.code,r.size,r.grade,r.treat,r.len,r.qty,r.raw]);
+$('copy').addEventListener('click',async()=>{
+  const tsv=[COLS,...asRows()].map(a=>a.map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(tsv);last('Copied '+rows.length+' scans. Paste into cell A1 in Excel.')}
+  catch(e){last('Copy blocked on this device. Use Save CSV instead.',true)}
+});
+$('csv').addEventListener('click',()=>{
+  const q=v=>{v=String(v);return /[",\n]/.test(v)||/^0\d/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const csv=[COLS,...asRows()].map(a=>a.map(q).join(',')).join('\r\n');
+  const b=new Blob(['﻿'+csv],{type:'text/csv'});const u=URL.createObjectURL(b);
+  const a=document.createElement('a');a.href=u;a.download='stocktake-'+new Date().toLocaleDateString('en-CA')+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+  last('CSV saved to Downloads.');
+});
+$('undo').addEventListener('click',()=>{if(!rows.length)return;const r=rows.shift();store.set('rows',rows);render();last('Removed: '+r.product,true);$('scan').focus()});
+let armed=0;
+$('clear').addEventListener('click',()=>{
+  if(!rows.length)return;
+  if(Date.now()-armed>4000){armed=Date.now();$('clear').textContent='Tap again to clear';setTimeout(()=>$('clear').textContent='Clear all',4000);return}
+  rows=[];store.set('rows',rows);render();$('clear').textContent='Clear all';last('Cleared.',true);
+});
+$('log').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;rows.splice(+i,1);store.set('rows',rows);render()});
+/* scanner input: works with Enter or Tab suffix, or no suffix (short pause) */
+let timer;const inp=$('scan');
+const flush=()=>{clearTimeout(timer);const v=inp.value;inp.value='';if(v.trim())add(v)};
+inp.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();flush()}});
+inp.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(flush,350)});
+document.addEventListener('click',e=>{if(!e.target.closest('button,a,input'))inp.focus()});
+render();inp.focus();
+}
+</script>
+</body>
+</html>
