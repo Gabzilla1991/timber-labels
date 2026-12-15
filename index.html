@@ -2484,15 +2484,20 @@ $('conn').addEventListener('click',async()=>{
   if(!btOK()){msg('Bluetooth printing is not available in this browser or frame. Open the page in Chrome on Android, or long-press the preview to save it.',true);return}
   try{
     const SVC='e7810a71-73ae-499d-8c15-faa9aef0c3f2';
+    const isIOS=/iPhone|iPad|iPod|Bluefy/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
     client=new NB.NiimbotBluetoothClient();
+    client.on('disconnect',()=>{client=null;setConn(false)});
+    msg('Pick your printer in the list…');
+    if(!isIOS){
+      /* Android/desktop: library's own connect (the version that worked) */
+      await client.connect();setConn(true);msg('Connected. Ready to print.');return;
+    }
     const orig=client.findSuitableBluetoothCharacteristic.bind(client);
     client.findSuitableBluetoothCharacteristic=async srv=>{
       try{const sv=await srv.getPrimaryService(SVC);const cs=await sv.getCharacteristics();
         const c=cs.find(c=>c.properties.notify&&c.properties.writeWithoutResponse)||cs.find(c=>c.properties.notify&&(c.properties.write||c.properties.writeWithoutResponse));
         if(c)return c}catch(e){}
       return orig(srv)};
-    client.on('disconnect',()=>{client=null;setConn(false)});
-    msg('Pick your printer in the list…');
     const tries=[
       {filters:[{services:[SVC]}],optionalServices:[SVC]},
       {filters:[{namePrefix:'B21'},{namePrefix:'B1'},{namePrefix:'B3'},{namePrefix:'D1'}],optionalServices:[SVC]},
