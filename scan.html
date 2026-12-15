@@ -23,7 +23,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 <main>
 <style>
 .hint{font-size:13px;color:var(--mute);margin:0}
-#scan{width:100%;min-height:64px;margin-top:12px;border-radius:12px;border:2px solid var(--acc);background:var(--card);padding:0 14px;font:600 18px ui-monospace,Consolas,monospace}
+.scanrow{display:flex;gap:8px;margin-top:12px;align-items:stretch}
+#packsBox{width:96px;flex:none;display:flex;flex-direction:column}
+#packsBox label{font-size:12px;color:var(--mute);text-align:center}
+#packs{width:100%;flex:1;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);text-align:center;font:700 22px system-ui,sans-serif;color:var(--ink)}
+#packs.on{border-color:var(--acc);background:var(--acc);color:#fff}
+.quick{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.quick button{flex:1 1 0;min-height:44px;padding:0 6px;font-weight:600}
+#scan{flex:1;min-height:64px;border-radius:12px;border:2px solid var(--acc);background:var(--card);padding:0 14px;font:600 18px ui-monospace,Consolas,monospace}
 #last{min-height:24px;margin-top:8px;font-size:15px;text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .row button{flex:1 1 140px}
@@ -31,8 +38,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 a{color:inherit}
 </style>
 <h1>Stocktake scan log</h1>
-<p class="hint">Tap the orange box, then scan pack labels. Each scan adds a line. Saved on this device until you clear it. <a href="./">← Label printer</a></p>
-<input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan here…" aria-label="Scan input">
+<p class="hint">Tap the orange box, then scan pack labels. For a row of identical packs, tap ×N (or type in Packs) before scanning. Saved on this device until you clear it. <a href="./">← Label printer</a></p>
+<div class="scanrow"><input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan here…" aria-label="Scan input"><div id="packsBox"><label for="packs">Packs</label><input id="packs" inputmode="numeric" autocomplete="off" value="1" aria-label="Packs for next scan"></div></div>
+<div class="quick" id="quick"><button type="button" data-n="2">×2</button><button type="button" data-n="3">×3</button><button type="button" data-n="5">×5</button><button type="button" data-n="10">×10</button><button type="button" data-n="20">×20</button></div>
 <div id="last"></div>
 <div class="row"><button id="copyGI" type="button">Save for Scan GI sheet</button><button id="copy" type="button">Copy full table</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
 
@@ -103,10 +111,16 @@ function parse(raw){
   return {ts,type:'Other',code:t,product:t,size:'',grade:'',treat:'',len:'',qty:'',raw:t};
 }
 const last=(t,bad)=>{$('last').textContent=t;$('last').style.color=bad?'var(--bad)':'var(--ok)'};
+const packsN=()=>{const n=parseInt($('packs').value,10);return n>0?n:1};
+function setPacks(n){$('packs').value=n;$('packs').classList.toggle('on',n>1)}
 function add(raw){
   const r=parse(raw);if(!r)return;
-  rows.unshift(r);store.set('rows',rows);render();
-  last((r.type==='Other'?'Unrecognised: ':'Added: ')+r.product+(r.qty?' × '+r.qty:''),r.type==='Other');
+  const n=packsN();
+  if(n>=50&&!confirm('Add '+n+' packs of '+r.product+'?')){setPacks(1);last('Cancelled. Nothing added.',true);return}
+  const b=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  for(let i=0;i<n;i++)rows.unshift(Object.assign({},r,{b}));
+  store.set('rows',rows);setPacks(1);render();
+  last((r.type==='Other'?'Unrecognised: ':'Added: ')+(n>1?n+' packs × ':'')+r.product+(r.qty?' ('+r.qty+' pcs)':''),r.type==='Other');
   try{navigator.vibrate&&navigator.vibrate(r.type==='Other'?[80,60,80]:40)}catch(e){}
 }
 function totals(){
@@ -146,7 +160,14 @@ $('csv').addEventListener('click',()=>{
   const a=document.createElement('a');a.href=u;a.download='stocktake-'+new Date().toLocaleDateString('en-CA')+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
   last('CSV saved to Downloads.');
 });
-$('undo').addEventListener('click',()=>{if(!rows.length)return;const r=rows.shift();store.set('rows',rows);render();last('Removed: '+r.product,true);$('scan').focus()});
+$('undo').addEventListener('click',()=>{if(!rows.length)return;const r=rows[0];let k=1;if(r.b)while(k<rows.length&&rows[k].b===r.b)k++;rows.splice(0,k);store.set('rows',rows);render();last('Removed: '+(k>1?k+' packs × ':'')+r.product,true);$('scan').focus()});
+$('quick').addEventListener('click',e=>{const n=e.target.dataset.n;if(!n)return;setPacks(+n);last('Next scan adds '+n+' packs.');$('scan').focus()});
+$('packs').addEventListener('focus',e=>e.target.select());
+$('packs').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();setPacks(packsN());$('scan').focus()}});
+$('packs').addEventListener('input',e=>{const v=e.target.value;
+  if(/[^0-9]/.test(v)){/* a scan landed in the packs box: move it to the scan box */const d=v.replace(/^[0-9]*/,'');e.target.value=v.match(/^[0-9]*/)[0]||'1';$('scan').value=d;$('scan').focus();$('scan').dispatchEvent(new Event('input'))}
+  else $('packs').classList.toggle('on',packsN()>1)});
+$('packs').addEventListener('blur',()=>setPacks(packsN()));
 let armed=0;
 $('clear').addEventListener('click',()=>{
   if(!rows.length)return;
@@ -159,7 +180,7 @@ let timer;const inp=$('scan');
 const flush=()=>{clearTimeout(timer);const v=inp.value;inp.value='';if(v.trim())add(v)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();flush()}});
 inp.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(flush,350)});
-document.addEventListener('click',e=>{if(!e.target.closest('button,a,input'))inp.focus()});
+document.addEventListener('click',e=>{if(!e.target.closest('button,a,input,summary'))inp.focus()});
 render();inp.focus();
 }
 </script>
