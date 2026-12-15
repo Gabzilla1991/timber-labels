@@ -27,14 +27,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 #last{min-height:24px;margin-top:8px;font-size:15px;text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .row button{flex:1 1 140px}
-#copy{background:var(--acc);color:#fff;border:0;font-weight:700}
+#copyGI{background:var(--acc);color:#fff;border:0;font-weight:700;flex-basis:100%}
 a{color:inherit}
 </style>
 <h1>Stocktake scan log</h1>
 <p class="hint">Tap the orange box, then scan pack labels. Each scan adds a line. Saved on this device until you clear it. <a href="./">← Label printer</a></p>
 <input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan here…" aria-label="Scan input">
 <div id="last"></div>
-<div class="row"><button id="copy" type="button">Copy for Excel</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
+<div class="row"><button id="copyGI" type="button">Copy for Scan GI sheet</button><button id="copy" type="button">Copy full table</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
 
 <style>
 .sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
@@ -129,6 +129,12 @@ $('copy').addEventListener('click',async()=>{
   const tsv=[COLS,...asRows()].map(a=>a.map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
   try{await navigator.clipboard.writeText(tsv);last('Copied '+rows.length+' scans. Paste into cell A1 in Excel.')}
   catch(e){last('Copy blocked on this device. Use Save CSV instead.',true)}
+});
+$('copyGI').addEventListener('click',async()=>{
+  if(!rows.length){last('Nothing scanned yet.',true);return}
+  const txt=[...rows].reverse().map(r=>r.raw.replace(/[\t\n]/g,' ')).join('\n');
+  try{await navigator.clipboard.writeText(txt);last('Copied '+rows.length+' scans. In Scan GI, tap cell A2 (or the first empty cell in column A) and paste.')}
+  catch(e){last('Copy blocked on this device. Use Save CSV and copy the "Raw scan" column.',true)}
 });
 $('csv').addEventListener('click',()=>{
   const q=v=>{v=String(v);return /[",\n]/.test(v)||/^0\d/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
