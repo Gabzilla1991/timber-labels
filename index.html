@@ -2483,11 +2483,22 @@ $('conn').addEventListener('click',async()=>{
   if(client){try{await client.disconnect()}catch(e){}client=null;setConn(false);return}
   if(!btOK()){msg('Bluetooth printing is not available in this browser or frame. Open the page in Chrome on Android, or long-press the preview to save it.',true);return}
   try{
+    const SVC='e7810a71-73ae-499d-8c15-faa9aef0c3f2';
     client=new NB.NiimbotBluetoothClient();
+    const orig=client.findSuitableBluetoothCharacteristic.bind(client);
+    client.findSuitableBluetoothCharacteristic=async srv=>{
+      try{const sv=await srv.getPrimaryService(SVC);const cs=await sv.getCharacteristics();
+        const c=cs.find(c=>c.properties.notify&&c.properties.writeWithoutResponse)||cs.find(c=>c.properties.notify&&(c.properties.write||c.properties.writeWithoutResponse));
+        if(c)return c}catch(e){}
+      return orig(srv)};
     client.on('disconnect',()=>{client=null;setConn(false)});
-    msg('Pick your B21S in the list…');
-    await client.connect();setConn(true);msg('Connected. Ready to print.');
-  }catch(e){client=null;setConn(false);msg('Could not connect: '+(e.message||e),true)}
+    msg('Pick your printer in the list…');
+    const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'B'},{namePrefix:'D'},{namePrefix:'N'},{namePrefix:'H'},{namePrefix:'M'},{namePrefix:'A'},{namePrefix:'K'},{namePrefix:'P'},{namePrefix:'C'},{namePrefix:'E'},{namePrefix:'T'},{namePrefix:'S'},{services:[SVC]}],optionalServices:[SVC]});
+    msg('Connecting to '+(dev.name||'printer')+'…');
+    await client.connect({authorizedDevice:dev});setConn(true);msg('Connected. Ready to print.');
+  }catch(e){client=null;setConn(false);
+    const d=e&&typeof e==='object'?((e.name&&e.name!=='Error'?e.name+': ':'')+(e.message||String(e))):String(e);
+    msg('Could not connect: '+d+(/^\d+$/.test(String(e&&e.message!==undefined?e.message:e))?' (Bluetooth error code. Make sure Bluefy has Bluetooth permission in iPhone Settings, the printer is on and not connected to the Niimbot app.)':''),true)}
 });
 
 async function printLabel(s){
