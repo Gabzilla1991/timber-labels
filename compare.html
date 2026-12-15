@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compare stocktake counts</title>
+<meta name="claude:search" content="Compares two stocktake scan files from a timber yard. Load count A and count B as CSV files and it lines up every product side by side, with packs and pieces for each count and the differences highlighted, ready to copy into Excel.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#15130f);--card:light-dark(#fff,#211e18);--ink:light-dark(#1a1712,#f1ece2);--mute:light-dark(#6b6457,#a69e8e);--line:light-dark(#d9d2c4,#3a352c);--acc:#e8641b;--ok:#1f9d55;--bad:#d23b2b;--badbg:light-dark(#fbe3df,#3a1a15)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:22px;line-height:1.1;margin:4px 0 4px}
+button{font:inherit;font-size:16px;color:var(--ink);min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hint{font-size:13px;color:var(--mute);margin:0}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}
+.pick label{display:block;background:var(--card);border:2px dashed var(--line);border-radius:12px;padding:14px;cursor:pointer;min-height:96px}
+.pick label.ok{border:2px solid var(--ok)}
+.pick b{display:block;font-size:17px}
+.pick span{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<h1>Compare two counts</h1>
+<p class="hint">Load the CSV saved by each person's scan log. Files are read on this device only. <a href="scan.html">← Scan log</a></p>
+<div class="pick">
+  <label id="la"><input id="fa" type="file" accept=".csv,text/csv"><b>Count A</b><span id="na">Tap to choose CSV</span></label>
+  <label id="lb"><input id="fb" type="file" accept=".csv,text/csv"><b>Count B</b><span id="nb">Tap to choose CSV</span></label>
+</div>
+
+<style>
+#verdict{margin:16px 0 6px;font-size:20px;font-weight:700;line-height:1.2}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.bad td{background:var(--badbg)}
+tr.bad td.d{color:var(--bad);font-weight:700}
+.scroll{overflow-x:auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+#copy{background:var(--acc);color:#fff;border:0;font-weight:700}
+#only{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
+#only input{width:20px;height:20px}
+</style>
+<div id="verdict" class="hint">Load both files to compare.</div>
+<div class="row"><label id="only"><input type="checkbox" id="onlyBad" checked> Show differences only</label><button id="copy" type="button">Copy for Excel</button></div>
+<div class="scroll"><table><thead><tr><th>Product</th><th class="n">A packs</th><th class="n">B packs</th><th class="n">Diff</th><th class="n">A pcs</th><th class="n">B pcs</th></tr></thead><tbody id="out"></tbody></table></div>
+<p class="hint" id="msg" style="margin-top:10px"></p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const data={a:null,b:null};
+function parseCSV(text){
+  text=text.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(q){if(ch==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch==='"')q=true;else if(ch===','){row.push(f);f=''}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=ch}
+  if(f||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.some(c=>c.trim()));
+}
+function totals(rows){
+  const h=rows[0].map(x=>x.trim().toLowerCase());const pi=h.indexOf('product'),qi=h.indexOf('qty');
+  if(pi<0)throw new Error('No "Product" column. Is this a scan log CSV?');
+  const m=new Map();
+  for(const r of rows.slice(1)){const k=(r[pi]||'').trim();if(!k)continue;const o=m.get(k)||{packs:0,pcs:0};o.packs++;o.pcs+=(+r[qi]||0);m.set(k,o)}
+  return m;
+}
+function load(which,file){
+  const rd=new FileReader();
+  rd.onload=()=>{try{data[which]=totals(parseCSV(rd.result));$('n'+which).textContent=file.name;$('l'+which).classList.add('ok');$('msg').textContent='';render()}
+    catch(e){data[which]=null;$('l'+which).classList.remove('ok');$('n'+which).textContent='Could not read: '+e.message}};
+  rd.readAsText(file);
+}
+$('fa').addEventListener('change',e=>e.target.files[0]&&load('a',e.target.files[0]));
+$('fb').addEventListener('change',e=>e.target.files[0]&&load('b',e.target.files[0]));
+let rowsOut=[];
+function render(){
+  if(!data.a||!data.b)return;
+  const keys=[...new Set([...data.a.keys(),...data.b.keys()])].sort((x,y)=>x.localeCompare(y));
+  rowsOut=keys.map(k=>{const a=data.a.get(k)||{packs:0,pcs:0},b=data.b.get(k)||{packs:0,pcs:0};
+    return {k,ap:a.packs,bp:b.packs,d:b.packs-a.packs,ac:a.pcs,bc:b.pcs,bad:a.packs!==b.packs||a.pcs!==b.pcs,only:!data.a.has(k)?'B only':!data.b.has(k)?'A only':''}});
+  rowsOut.sort((x,y)=>(y.bad-x.bad)||(!!y.only-!!x.only)||x.k.localeCompare(y.k));
+  const nb=rowsOut.filter(r=>r.bad).length;
+  $('verdict').className='';$('verdict').style.color=nb?'var(--bad)':'var(--ok)';
+  $('verdict').textContent=nb?`${nb} product${nb>1?'s':''} don't match`:`All ${rowsOut.length} products match`;
+  const show=$('onlyBad').checked?rowsOut.filter(r=>r.bad):rowsOut;
+  $('out').innerHTML=show.map(r=>`<tr class="${r.bad?'bad':''}"><td></td><td class="n"></td><td class="n"></td><td class="n d"></td><td class="n"></td><td class="n"></td></tr>`).join('');
+  [...$('out').rows].forEach((tr,i)=>{const r=show[i];const c=tr.cells;
+    c[0].textContent=r.k+(r.only?'  ('+r.only+')':'');c[1].textContent=r.ap;c[2].textContent=r.bp;
+    c[3].textContent=r.d===0?(r.bad?'pcs':'✓'):(r.d>0?'+'+r.d:r.d);c[4].textContent=r.ac;c[5].textContent=r.bc});
+  if(!show.length)$('out').innerHTML='<tr><td colspan="6">Nothing to show.</td></tr>';
+}
+$('onlyBad').addEventListener('change',render);
+$('copy').addEventListener('click',async()=>{
+  if(!rowsOut.length){$('msg').textContent='Load both files first.';return}
+  const tsv=[['Product','A packs','B packs','Diff (B-A)','A pieces','B pieces','Note'],...rowsOut.map(r=>[r.k,r.ap,r.bp,r.d,r.ac,r.bc,r.only||(r.bad?'Mismatch':'')])].map(a=>a.join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(tsv);$('msg').textContent='Copied. Paste into Excel.'}catch(e){$('msg').textContent='Copy blocked on this device.'}
+});
+}
+</script>
+</body>
+</html>
