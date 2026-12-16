@@ -27,9 +27,10 @@ textarea{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--li
 #sheet h2{margin:0 0 2mm;font-size:16pt}
 #sheet .meta{font-size:10pt;margin-bottom:4mm}
 #sheet h3{font-size:13pt;margin:6mm 0 2mm;border-bottom:2px solid #000;padding-bottom:1mm;break-after:avoid}
-.ln{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4mm;align-items:center;padding:3mm 0;border-bottom:1px solid #999;break-inside:avoid}
-.ln .d{font-size:12pt;font-weight:700;line-height:1.2}
-.ln .d small{display:block;font-weight:400;font-size:9pt}
+.ln{display:flex;flex-wrap:wrap;gap:2mm 8mm;align-items:flex-end;padding:3mm 0;border-bottom:1px solid #999;break-inside:avoid}
+.ln .d{flex-basis:100%;font-size:12pt;font-weight:700;line-height:1.2}
+.ln .d small{font-weight:400;font-size:9pt;margin-left:3mm}
+.bc{flex:none}
 .bc{text-align:center}
 .bc svg{display:block;margin:0 auto;width:calc(var(--m) * 2px)} /* whole pixels on screen so it scans off a monitor */
 .bc span{display:block;font:600 11pt ui-monospace,Consolas,monospace;letter-spacing:.5px}
@@ -43,7 +44,8 @@ textarea{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--li
   .noprint{display:none!important}
   #sheet{padding:0;margin:0;border-radius:0}
   .bc svg{width:calc(var(--m) * 0.38mm)}
-  .ln{grid-template-columns:1fr 78mm 42mm}
+  .ln{display:grid;grid-template-columns:76mm 54mm 54mm;gap:2mm 3mm}
+  .ln .d{grid-column:1/-1}
 }
 </style>
 </head>
@@ -51,7 +53,7 @@ textarea{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--li
 <main>
 <div class="noprint">
 <h1>Desk scan sheet</h1>
-<p class="hint">Load a count from the scan log, then print. Each line has the product code barcode and the total quantity barcode, in the order the console takes them. <a href="scan.html">← Scan log</a></p>
+<p class="hint">Load a count from the scan log, then print. Each line has the product code barcode, the length barcode (timber) and the total quantity barcode, in the order the console takes them. <a href="scan.html">← Scan log</a></p>
 
 <div class="box">
 <div class="row">
@@ -293,6 +295,7 @@ function build(scans,source){
     const desc=o.p.desc+(o.p.len?' '+o.p.len+'m':'');
     h+=`<div class="ln"><div class="d">${esc(desc)}<small>${o.packs} pack${o.packs>1?'s':''}</small></div>`+
        `<div class="bc">${code128(o.p.code)}<span>${esc(o.p.code)}</span><em>Code</em></div>`+
+       (o.p.len?`<div class="bc">${code128(o.p.len)}<span>${esc(o.p.len)}</span><em>Length (m)</em></div>`:'<div></div>')+
        `<div class="bc">${code128(String(o.qty))}<span>${o.qty}</span><em>Qty</em></div></div>`;
   }
   if(!order.length)h+='<p>No counted products in these scans.</p>';

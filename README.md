@@ -45,7 +45,7 @@ There is no server, no build step and no login. Each page is a single HTML file.
 
 ### Desk scan sheet (`desk.html`)
 - Load the count: **Use scans on this device**, open the *Save CSV* or *Save for Scan GI sheet* files (several are added together), or paste raw scans.
-- One line per product and length, grouped like the count sheets (STD Timber, Misc Timber, Flooring, Ply, DTL): description, product code barcode, total qty (pieces) barcode.
+- One line per product and length, grouped like the count sheets (STD Timber, Misc Timber, Flooring, Ply, DTL): description, then barcodes for the product code, the length in metres (timber only, e.g. `4.2`, `6`, `2.645`) and the total qty (pieces).
 - Products and Prostix codes come from the *Barcode totals* and *Barcode mapping* tabs of the Excel sheet (the `PRODUCTS` constant). Matching follows the Scan GI formulas. Scans that don't match are listed at the end.
 - Barcodes are Code 128 set B, drawn as SVG: 2 px per bar on screen so they scan off a monitor, 0.38 mm per bar when printed. No barcode font needed.
 
