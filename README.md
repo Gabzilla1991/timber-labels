@@ -15,6 +15,7 @@ There is no server, no build step and no login. Each page is a single HTML file.
 | Label printer | `index.html` | Android phone (Chrome), iPhone (Bluefy) | Pick the product from dropdowns, then print a QR label over Bluetooth |
 | Scan log | `scan.html` | Zebra handhelds, phones | Scan labels, see totals by product, save for the Scan GI sheet |
 | Compare | `compare.html` | PC or phone | Load two count CSVs and flag the differences per product |
+| Desk scan sheet | `desk.html` | PC | Turn a count into a printable sheet of Code 128 code + qty barcodes for the console |
 
 ### Label printer (`index.html`)
 - It has two tabs: **Timber** (size, grade, treatment, length) and **Sheets & items** (a product list where the pack qty fills in automatically).
@@ -41,6 +42,12 @@ There is no server, no build step and no login. Each page is a single HTML file.
 - Rows are matched by the **Product** column. It shows A packs, B packs, the difference (B − A) and pieces.
 - Products only one person scanned are flagged **(A only)** or **(B only)**.
 - "Show differences only" is on by default. **Copy for Excel** copies the full comparison.
+
+### Desk scan sheet (`desk.html`)
+- Load the count: **Use scans on this device**, open the *Save CSV* or *Save for Scan GI sheet* files (several are added together), or paste raw scans.
+- One line per product and length, grouped like the count sheets (STD Timber, Misc Timber, Flooring, Ply, DTL): description, product code barcode, total qty (pieces) barcode.
+- Products and Prostix codes come from the *Barcode totals* and *Barcode mapping* tabs of the Excel sheet (the `PRODUCTS` constant). Matching follows the Scan GI formulas. Scans that don't match are listed at the end.
+- Barcodes are Code 128 set B, drawn as SVG: 2 px per bar on screen so they scan off a monitor, 0.38 mm per bar when printed. No barcode font needed.
 
 ---
 

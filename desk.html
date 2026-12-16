@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desk scan sheet</title>
+<meta name="claude:search" content="Turns a stocktake count from the scan log into a printable desk sheet: one line per product and length, with a Code 128 barcode for the product code and one for the total quantity, ready to scan into the stock console.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#15130f);--card:light-dark(#fff,#211e18);--ink:light-dark(#1a1712,#f1ece2);--mute:light-dark(#6b6457,#a69e8e);--line:light-dark(#d9d2c4,#3a352c);--acc:#e8641b;--ok:#1f9d55;--bad:#d23b2b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:22px;line-height:1.1;margin:4px 0}
+h2{font-size:17px;margin:22px 0 6px}
+.hint{font-size:13px;color:var(--mute);margin:0}
+a{color:inherit}
+button,textarea,input{font:inherit;color:var(--ink)}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button.main{background:var(--acc);color:#fff;border:0;font-weight:700}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+textarea{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px;font:14px ui-monospace,Consolas,monospace}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+#msg{min-height:22px;margin-top:8px;font-size:15px}
+/* the sheet itself is always black on white so it scans */
+#sheet{background:#fff;color:#000;border-radius:8px;padding:10mm 8mm;margin-top:14px}
+#sheet h2{margin:0 0 2mm;font-size:16pt}
+#sheet .meta{font-size:10pt;margin-bottom:4mm}
+#sheet h3{font-size:13pt;margin:6mm 0 2mm;border-bottom:2px solid #000;padding-bottom:1mm;break-after:avoid}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4mm;align-items:center;padding:3mm 0;border-bottom:1px solid #999;break-inside:avoid}
+.ln .d{font-size:12pt;font-weight:700;line-height:1.2}
+.ln .d small{display:block;font-weight:400;font-size:9pt}
+.bc{text-align:center}
+.bc svg{display:block;margin:0 auto;width:calc(var(--m) * 2px)} /* whole pixels on screen so it scans off a monitor */
+.bc span{display:block;font:600 11pt ui-monospace,Consolas,monospace;letter-spacing:.5px}
+.bc em{display:block;font-style:normal;font-size:8pt}
+.bad{color:#b00020}
+#unk li{font:12px ui-monospace,Consolas,monospace}
+@media print{
+  @page{size:A4;margin:10mm}
+  body{background:#fff}
+  main{max-width:none;padding:0}
+  .noprint{display:none!important}
+  #sheet{padding:0;margin:0;border-radius:0}
+  .bc svg{width:calc(var(--m) * 0.38mm)}
+  .ln{grid-template-columns:1fr 78mm 42mm}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="noprint">
+<h1>Desk scan sheet</h1>
+<p class="hint">Load a count from the scan log, then print. Each line has the product code barcode and the total quantity barcode, in the order the console takes them. <a href="scan.html">← Scan log</a></p>
+
+<div class="box">
+<div class="row">
+<button class="main" id="useLocal" type="button">Use scans on this device</button>
+<label><button type="button" id="pick">Open count files…</button><input id="file" type="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden></label>
+</div>
+<p class="hint" style="margin-top:8px">Files can be the <b>Save CSV</b> file or the <b>Save for Scan GI sheet</b> file from the scan log. Several files are added together. Or paste raw scans below, one per line.</p>
+<textarea id="paste" placeholder="90x35 | MGP10 | H2 | 4.2 | 144&#10;ITEM|7209292409|80" aria-label="Paste raw scans"></textarea>
+<div class="row"><button type="button" id="usePaste">Use pasted scans</button><button type="button" id="print" disabled>Print sheet</button></div>
+<div id="msg" role="status"></div>
+</div>
+</div>
+
+<div id="sheet" hidden></div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+
+/* Products from "Stocktake - barcode scanning - inline barcodes.xlsx" (Barcode totals + Barcode mapping).
+   Columns: item id, sheet, description, product code, length m, scan keys (;-separated, same keys as the Scan GI formulas) */
+const PRODUCTS=`I0001	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	2.4	90X35|MGP10|H2|2.4;TIMBER|R10BH2090035|2.4
+I0002	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	2.7	90X35|MGP10|H2|2.7;TIMBER|R10BH2090035|2.7
+I0003	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	3	90X35|MGP10|H2|3;TIMBER|R10BH2090035|3
+I0004	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	3.3	90X35|MGP10|H2|3.3;TIMBER|R10BH2090035|3.3
+I0005	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	3.6	90X35|MGP10|H2|3.6;TIMBER|R10BH2090035|3.6
+I0006	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	4.2	90X35|MGP10|H2|4.2;TIMBER|R10BH2090035|4.2
+I0007	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	4.8	90X35|MGP10|H2|4.8;TIMBER|R10BH2090035|4.8
+I0008	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	5.4	90X35|MGP10|H2|5.4;TIMBER|R10BH2090035|5.4
+I0009	STD Timber	90x35 MGP10 H2 Blue	R10BH2090035	6	90X35|MGP10|H2|6;TIMBER|R10BH2090035|6
+I0010	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	2.4	90X35|MGP12|H2|2.4;TIMBER|R12BH2090035|2.4
+I0011	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	2.7	90X35|MGP12|H2|2.7;TIMBER|R12BH2090035|2.7
+I0012	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	3	90X35|MGP12|H2|3;TIMBER|R12BH2090035|3
+I0013	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	3.3	90X35|MGP12|H2|3.3;TIMBER|R12BH2090035|3.3
+I0014	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	3.6	90X35|MGP12|H2|3.6;TIMBER|R12BH2090035|3.6
+I0015	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	4.2	90X35|MGP12|H2|4.2;TIMBER|R12BH2090035|4.2
+I0016	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	4.8	90X35|MGP12|H2|4.8;TIMBER|R12BH2090035|4.8
+I0017	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	5.4	90X35|MGP12|H2|5.4;TIMBER|R12BH2090035|5.4
+I0018	STD Timber	90x35 MGP12 H2 Blue	R12BH2090035	6	90X35|MGP12|H2|6;TIMBER|R12BH2090035|6
+I0019	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	2.4	90X45|MGP10|H2|2.4;TIMBER|R10BH2090045|2.4
+I0020	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	2.7	90X45|MGP10|H2|2.7;TIMBER|R10BH2090045|2.7
+I0021	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	3	90X45|MGP10|H2|3;TIMBER|R10BH2090045|3
+I0022	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	3.3	90X45|MGP10|H2|3.3;TIMBER|R10BH2090045|3.3
+I0023	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	3.6	90X45|MGP10|H2|3.6;TIMBER|R10BH2090045|3.6
+I0024	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	4.2	90X45|MGP10|H2|4.2;TIMBER|R10BH2090045|4.2
+I0025	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	4.8	90X45|MGP10|H2|4.8;TIMBER|R10BH2090045|4.8
+I0026	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	5.4	90X45|MGP10|H2|5.4;TIMBER|R10BH2090045|5.4
+I0027	STD Timber	90x45 MGP10 H2 Blue	R10BH2090045	6	90X45|MGP10|H2|6;TIMBER|R10BH2090045|6
+I0028	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	2.4	90X45|MGP12|H2|2.4;TIMBER|R12BH2090045|2.4
+I0029	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	2.7	90X45|MGP12|H2|2.7;TIMBER|R12BH2090045|2.7
+I0030	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	3	90X45|MGP12|H2|3;TIMBER|R12BH2090045|3
+I0031	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	3.3	90X45|MGP12|H2|3.3;TIMBER|R12BH2090045|3.3
+I0032	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	3.6	90X45|MGP12|H2|3.6;TIMBER|R12BH2090045|3.6
+I0033	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	4.2	90X45|MGP12|H2|4.2;TIMBER|R12BH2090045|4.2
+I0034	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	4.8	90X45|MGP12|H2|4.8;TIMBER|R12BH2090045|4.8
+I0035	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	5.4	90X45|MGP12|H2|5.4;TIMBER|R12BH2090045|5.4
+I0036	STD Timber	90x45 MGP12 H2 Blue	R12BH2090045	6	90X45|MGP12|H2|6;TIMBER|R12BH2090045|6
+I0037	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	2.4	70X35|MGP10|H2|2.4;TIMBER|R10BH2070035|2.4
+I0038	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	2.7	70X35|MGP10|H2|2.7;TIMBER|R10BH2070035|2.7
+I0039	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	3	70X35|MGP10|H2|3;TIMBER|R10BH2070035|3
+I0040	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	3.3	70X35|MGP10|H2|3.3;TIMBER|R10BH2070035|3.3
+I0041	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	3.6	70X35|MGP10|H2|3.6;TIMBER|R10BH2070035|3.6
+I0042	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	4.2	70X35|MGP10|H2|4.2;TIMBER|R10BH2070035|4.2
+I0043	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	4.8	70X35|MGP10|H2|4.8;TIMBER|R10BH2070035|4.8
+I0044	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	5.4	70X35|MGP10|H2|5.4;TIMBER|R10BH2070035|5.4
+I0045	STD Timber	70x35 MGP10 H2 Blue	R10BH2070035	6	70X35|MGP10|H2|6;TIMBER|R10BH2070035|6
+I0046	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	2.4	70X35|MGP12|H2|2.4;TIMBER|R12BH2070035|2.4
+I0047	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	2.7	70X35|MGP12|H2|2.7;TIMBER|R12BH2070035|2.7
+I0048	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	3	70X35|MGP12|H2|3;TIMBER|R12BH2070035|3
+I0049	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	3.3	70X35|MGP12|H2|3.3;TIMBER|R12BH2070035|3.3
+I0050	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	3.6	70X35|MGP12|H2|3.6;TIMBER|R12BH2070035|3.6
+I0051	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	4.2	70X35|MGP12|H2|4.2;TIMBER|R12BH2070035|4.2
+I0052	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	4.8	70X35|MGP12|H2|4.8;TIMBER|R12BH2070035|4.8
+I0053	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	5.4	70X35|MGP12|H2|5.4;TIMBER|R12BH2070035|5.4
+I0054	STD Timber	70x35 MGP12 H2 Blue	R12BH2070035	6	70X35|MGP12|H2|6;TIMBER|R12BH2070035|6
+I0055	Misc Timber	120x35 MGP10 H2 Blue	R10BH2120035	3.6	120X35|MGP10|H2|3.6;TIMBER|R10BH2120035|3.6
+I0056	Misc Timber	120x35 MGP10 H2 Blue	R10BH2120035	4.2	120X35|MGP10|H2|4.2;TIMBER|R10BH2120035|4.2
+I0057	Misc Timber	120x35 MGP10 H2 Blue	R10BH2120035	4.8	120X35|MGP10|H2|4.8;TIMBER|R10BH2120035|4.8
+I0058	Misc Timber	120x35 MGP10 H2 Blue	R10BH2120035	5.4	120X35|MGP10|H2|5.4;TIMBER|R10BH2120035|5.4
+I0059	Misc Timber	120x35 MGP10 H2 Blue	R10BH2120035	6	120X35|MGP10|H2|6;TIMBER|R10BH2120035|6
+I0060	Misc Timber	140x35 MGP10 H2 Blue	R10BH2140035	3.6	140X35|MGP10|H2|3.6;TIMBER|R10BH2140035|3.6
+I0061	Misc Timber	140x35 MGP10 H2 Blue	R10BH2140035	4.2	140X35|MGP10|H2|4.2;TIMBER|R10BH2140035|4.2
+I0062	Misc Timber	140x35 MGP10 H2 Blue	R10BH2140035	4.8	140X35|MGP10|H2|4.8;TIMBER|R10BH2140035|4.8
+I0063	Misc Timber	140x35 MGP10 H2 Blue	R10BH2140035	5.4	140X35|MGP10|H2|5.4;TIMBER|R10BH2140035|5.4
+I0064	Misc Timber	140x35 MGP10 H2 Blue	R10BH2140035	6	140X35|MGP10|H2|6;TIMBER|R10BH2140035|6
+I0065	Misc Timber	140x45 MGP10 H2 Blue	R10BH2140045	3.6	140X45|MGP10|H2|3.6;TIMBER|R10BH2140045|3.6
+I0066	Misc Timber	140x45 MGP10 H2 Blue	R10BH2140045	4.2	140X45|MGP10|H2|4.2;TIMBER|R10BH2140045|4.2
+I0067	Misc Timber	140x45 MGP10 H2 Blue	R10BH2140045	4.8	140X45|MGP10|H2|4.8;TIMBER|R10BH2140045|4.8
+I0068	Misc Timber	140x45 MGP10 H2 Blue	R10BH2140045	5.4	140X45|MGP10|H2|5.4;TIMBER|R10BH2140045|5.4
+I0069	Misc Timber	140x45 MGP10 H2 Blue	R10BH2140045	6	140X45|MGP10|H2|6;TIMBER|R10BH2140045|6
+I0070	Misc Timber	140x45 MGP10 H3 Green	R10LO3140045	3.6	140X45|MGP10|H3|3.6;TIMBER|R10LO3140045|3.6
+I0071	Misc Timber	140x45 MGP10 H3 Green	R10LO3140045	4.2	140X45|MGP10|H3|4.2;TIMBER|R10LO3140045|4.2
+I0072	Misc Timber	140x45 MGP10 H3 Green	R10LO3140045	4.8	140X45|MGP10|H3|4.8;TIMBER|R10LO3140045|4.8
+I0073	Misc Timber	140x45 MGP10 H3 Green	R10LO3140045	5.4	140X45|MGP10|H3|5.4;TIMBER|R10LO3140045|5.4
+I0074	Misc Timber	140x45 MGP10 H3 Green	R10LO3140045	6	140X45|MGP10|H3|6;TIMBER|R10LO3140045|6
+I0075	Misc Timber	190x45 MGP10 H2 Blue	R10BH2190045	3.6	190X45|MGP10|H2|3.6;TIMBER|R10BH2190045|3.6
+I0076	Misc Timber	190x45 MGP10 H2 Blue	R10BH2190045	4.2	190X45|MGP10|H2|4.2;TIMBER|R10BH2190045|4.2
+I0077	Misc Timber	190x45 MGP10 H2 Blue	R10BH2190045	4.8	190X45|MGP10|H2|4.8;TIMBER|R10BH2190045|4.8
+I0078	Misc Timber	190x45 MGP10 H2 Blue	R10BH2190045	5.4	190X45|MGP10|H2|5.4;TIMBER|R10BH2190045|5.4
+I0079	Misc Timber	190x45 MGP10 H2 Blue	R10BH2190045	6	190X45|MGP10|H2|6;TIMBER|R10BH2190045|6
+I0080	Misc Timber	190x45 MGP10 H3 Green	R10LO3190045	3.6	190X45|MGP10|H3|3.6;TIMBER|R10LO3190045|3.6
+I0081	Misc Timber	190x45 MGP10 H3 Green	R10LO3190045	4.2	190X45|MGP10|H3|4.2;TIMBER|R10LO3190045|4.2
+I0082	Misc Timber	190x45 MGP10 H3 Green	R10LO3190045	4.8	190X45|MGP10|H3|4.8;TIMBER|R10LO3190045|4.8
+I0083	Misc Timber	190x45 MGP10 H3 Green	R10LO3190045	5.4	190X45|MGP10|H3|5.4;TIMBER|R10LO3190045|5.4
+I0084	Misc Timber	190x45 MGP10 H3 Green	R10LO3190045	6	190X45|MGP10|H3|6;TIMBER|R10LO3190045|6
+I0085	Misc Timber	240x45 MGP10 H2 Blue	R10BH2240045	3.6	240X45|MGP10|H2|3.6;TIMBER|R10BH2240045|3.6
+I0086	Misc Timber	240x45 MGP10 H2 Blue	R10BH2240045	4.2	240X45|MGP10|H2|4.2;TIMBER|R10BH2240045|4.2
+I0087	Misc Timber	240x45 MGP10 H2 Blue	R10BH2240045	4.8	240X45|MGP10|H2|4.8;TIMBER|R10BH2240045|4.8
+I0088	Misc Timber	240x45 MGP10 H2 Blue	R10BH2240045	5.4	240X45|MGP10|H2|5.4;TIMBER|R10BH2240045|5.4
+I0089	Misc Timber	240x45 MGP10 H2 Blue	R10BH2240045	6	240X45|MGP10|H2|6;TIMBER|R10BH2240045|6
+I0090	Misc Timber	240x45 MGP10 H3 Green	R10LO3240045	3.6	240X45|MGP10|H3|3.6;TIMBER|R10LO3240045|3.6
+I0091	Misc Timber	240x45 MGP10 H3 Green	R10LO3240045	4.2	240X45|MGP10|H3|4.2;TIMBER|R10LO3240045|4.2
+I0092	Misc Timber	240x45 MGP10 H3 Green	R10LO3240045	4.8	240X45|MGP10|H3|4.8;TIMBER|R10LO3240045|4.8
+I0093	Misc Timber	240x45 MGP10 H3 Green	R10LO3240045	5.4	240X45|MGP10|H3|5.4;TIMBER|R10LO3240045|5.4
+I0094	Misc Timber	240x45 MGP10 H3 Green	R10LO3240045	6	240X45|MGP10|H3|6;TIMBER|R10LO3240045|6
+I0095	Misc Timber	100x25 H2 Pine	RSTDSH2100025	5.4	TIMBER|RSTDSH2100025|5.4
+I0096	Misc Timber	100x25 H2 Pine	RSTDSH2100025	6	TIMBER|RSTDSH2100025|6
+I0097	Misc Timber	100x75 Case Grade	RCSWN100075	6	100X75|CASE|UT|6;TIMBER|RCSWN100075|6
+I0098	Misc Timber	90x70 F7 UT	UT100x75F7	6	100X75|F7|UT|6;90X70|F7|UT|6;TIMBER|UT100X75F7|6
+I0099	Misc Timber	46x38 H2 Batten	RSH2046038	5.4	TIMBER|RSH2046038|5.4
+I0100	Misc Timber	200x25 STD Grade H2	RSTDSH2200025	5.4	TIMBER|RSTDSH2200025|5.4
+I0101	Misc Timber	70x45 MGP10 H2	R10BH2070045	3	70X45|MGP10|H2|3;TIMBER|R10BH2070045|3
+I0102	Misc Timber	70x45 MGP10 H2	R10BH2070045	6	70X45|MGP10|H2|6;TIMBER|R10BH2070045|6
+I0103	Misc Timber	70x19 H2	RSH2DAR070019	4.8	TIMBER|RSH2DAR070019|4.8
+I0104	Misc Timber	70x19 H2	RSH2DAR070019	5.4	TIMBER|RSH2DAR070019|5.4
+I0105	Misc Timber	70x19 H2	RSH2DAR070019	6	TIMBER|RSH2DAR070019|6
+I0106	Misc Timber	90x19 H2	RSH2DAR090019	4.8	TIMBER|RSH2DAR090019|4.8
+I0107	Misc Timber	90x19 H2	RSH2DAR090019	5.4	TIMBER|RSH2DAR090019|5.4
+I0108	Misc Timber	90x19 H2	RSH2DAR090019	6	TIMBER|RSH2DAR090019|6
+I0109	Misc Timber	70x35 F5 H2	R5H2070035	4.2	70X35|F5|H2|4.2;TIMBER|R5H2070035|4.2
+I0110	Misc Timber	70x35 F5 H2	R5H2070035	4.8	70X35|F5|H2|4.8;TIMBER|R5H2070035|4.8
+I0111	Misc Timber	70x35 F5 H2	R5H2070035	6	70X35|F5|H2|6;TIMBER|R5H2070035|6
+I0112	Misc Timber	70x35 F4/merch H2	R4H2070035	4.2	70X35|F4|H2|4.2;TIMBER|R4H2070035|4.2
+I0113	Misc Timber	70x35 F4/merch H2	R4H2070035	4.8	70X35|F4|H2|4.8;TIMBER|R4H2070035|4.8
+I0114	Misc Timber	70x35 F4/merch H2	R4H2070035	6	70X35|F4|H2|6;TIMBER|R4H2070035|6
+I0115	Flooring	Red Tongue 3600x800x22	71007360822		ITEM|71007360822
+I0116	Flooring	Yellow Tongue 3600x800x19	7100630819		ITEM|7100630819
+I0117	Flooring	Magnum Board 2700x600x18	MAG270060018		ITEM|MAG270060018
+I0118	Flooring	Scyon (Green corner) 2700x600x19	405592		ITEM|405592
+I0119	Flooring	Scyon (Grey corner) 2400x600x22	405593		ITEM|405593
+I0120	Flooring	Scyon interior (black/grey) 2400x600x22	0710690		ITEM|0710690
+I0121	Flooring	Scyon Interior (Concrete grey) 2700x600x19	6307270619		ITEM|6307270619
+I0122	Flooring	Scyon exterior (Blue) 2700x600x19	6307270620		ITEM|6307270620
+I0123	Ply	OSB 2440x900x6mm	7209292409		ITEM|7209292409
+I0124	Ply	OSB 2440x1200x6mm	7209292412		ITEM|7209292412
+I0125	Ply	OSB 2745x900x6mm	7209292709		ITEM|7209292709
+I0126	Ply	OSB 2745x1200x6mm	7209292712		ITEM|7209292712
+I0127	Ply	OSB 3050x900x6mm	7209293009		ITEM|7209293009
+I0128	Ply	OSB 3050x1200x6mm	7209293012		ITEM|7209293012
+I0129	Ply	Hardwood brace ply 2440x900x4mm	7203240940		ITEM|7203240940
+I0130	Ply	Hardwood brace ply 2745x900x4mm	7203270940		ITEM|7203270940
+I0131	Ply	Hardwood brace ply 2745x1200x4mm	7203271240		ITEM|7203271240
+I0132	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.335	90X35|MGP10|H2|2.335;TIMBER|R10BH2090035|2.335
+I0133	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.34	90X35|MGP10|H2|2.34;TIMBER|R10BH2090035|2.34
+I0134	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.485	90X35|MGP10|H2|2.485;TIMBER|R10BH2090035|2.485
+I0135	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.491	90X35|MGP10|H2|2.491;TIMBER|R10BH2090035|2.491
+I0136	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.595	90X35|MGP10|H2|2.595;TIMBER|R10BH2090035|2.595
+I0137	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.601	90X35|MGP10|H2|2.601;TIMBER|R10BH2090035|2.601
+I0138	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.635	90X35|MGP10|H2|2.635;TIMBER|R10BH2090035|2.635
+I0139	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.64	90X35|MGP10|H2|2.64;TIMBER|R10BH2090035|2.64
+I0140	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.645	90X35|MGP10|H2|2.645;TIMBER|R10BH2090035|2.645
+I0141	DTL	90x35 MGP10 H2 Blue	R10BH2090035	2.935	90X35|MGP10|H2|2.935;TIMBER|R10BH2090035|2.935
+I0142	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.335	70X35|MGP10|H2|2.335;TIMBER|R10BH2070035|2.335
+I0143	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.34	70X35|MGP10|H2|2.34;TIMBER|R10BH2070035|2.34
+I0144	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.485	70X35|MGP10|H2|2.485;TIMBER|R10BH2070035|2.485
+I0145	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.491	70X35|MGP10|H2|2.491;TIMBER|R10BH2070035|2.491
+I0146	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.595	70X35|MGP10|H2|2.595;TIMBER|R10BH2070035|2.595
+I0147	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.601	70X35|MGP10|H2|2.601;TIMBER|R10BH2070035|2.601
+I0148	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.635	70X35|MGP10|H2|2.635;TIMBER|R10BH2070035|2.635
+I0149	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.64	70X35|MGP10|H2|2.64;TIMBER|R10BH2070035|2.64
+I0150	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.645	70X35|MGP10|H2|2.645;TIMBER|R10BH2070035|2.645
+I0151	DTL	70x35 MGP10 H2 Blue	R10BH2070035	2.935	70X35|MGP10|H2|2.935;TIMBER|R10BH2070035|2.935
+I0152	Ply	CD Structural Ply 2400x1200 12mm	7205241212		ITEM|7205241212
+I0153	Ply	T&G Ply Fooring 2400x1200 17mm	7207241218		ITEM|7207241218
+I0154	Misc Timber	70x45 MGP10 H2	R10BH2070045	2.7	70X45|MGP10|H2|2.7;TIMBER|R10BH2070045|2.7
+I0155	Misc Timber	70x45 MGP10 H2	R10BH2070045	3.6	70X45|MGP10|H2|3.6;TIMBER|R10BH2070045|3.6
+I0156	Misc Timber	70x45 MGP12 H2	R12BH2070045	3.6	70X45|MGP12|H2|3.6;TIMBER|R12BH2070045|3.6`.split('\n').map(l=>{const p=l.split('\t');return {id:p[0],sheet:p[1],desc:p[2],code:p[3],len:p[4],keys:p[5].split(';')}});
+const SHEETS=['STD Timber','Misc Timber','Flooring','Ply','DTL'];
+const BYKEY=new Map();for(const p of PRODUCTS)for(const k of p.keys)BYKEY.set(k.toUpperCase(),p);
+
+/* Code 128 (set B), patterns checked against the spreadsheet's Barcode mapping column D */
+const PAT='212222,222122,222221,121223,121322,131222,122213,122312,132212,221213,221312,231212,112232,122132,122231,113222,123122,123221,223211,221132,221231,213212,223112,312131,311222,321122,321221,312212,322112,322211,212123,212321,232121,111323,131123,131321,112313,132113,132311,211313,231113,231311,112133,112331,132131,113123,113321,133121,313121,211331,231131,213113,213311,213131,311123,311321,331121,312113,312311,332111,314111,221411,431111,111224,111422,121124,121421,141122,141221,112214,112412,122114,122411,142112,142211,241211,221114,413111,241112,134111,111242,121142,121241,114212,124112,124211,411212,421112,421211,212141,214121,412121,111143,111341,131141,114113,114311,411113,411311,113141,114131,311141,411131,211412,211214,211232,2331112'.split(',');
+function code128(text,{height=13}={}){
+  const vals=[104];
+  for(const ch of String(text)){const c=ch.charCodeAt(0);if(c<32||c>126)throw new Error('Character not allowed in barcode: '+ch);vals.push(c-32)}
+  let sum=vals[0];for(let i=1;i<vals.length;i++)sum+=vals[i]*i;
+  vals.push(sum%103,106);
+  const quiet=10;let x=quiet,rects='';
+  for(const v of vals){let bar=true;for(const w of PAT[v]){const n=+w;if(bar)rects+=`<rect x="${x}" y="0" width="${n}" height="1"/>`;x+=n;bar=!bar}}
+  const total=x+quiet;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} 1" preserveAspectRatio="none" style="--m:${total}" height="${height}mm" shape-rendering="crispEdges" role="img" aria-label="Barcode ${esc(text)}"><rect x="0" y="0" width="${total}" height="1" fill="#fff"/><g fill="#000">${rects}</g></svg>`;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+/* Same matching rules as the Scan GI formulas */
+function lenText(v){const n=Number(v);if(v===''||isNaN(n))return v;return Number.isInteger(n)?String(n):String(+n.toFixed(3))}
+function match(raw){
+  const t=raw.trim();const f=t.split('|').map(s=>s.trim());const pipes=f.length-1;
+  let key='',qty=NaN;
+  if(pipes===4){key=[f[0],f[1],f[2],lenText(f[3])].join('|');qty=Number(f[4])}
+  else if(pipes===2&&f[0].toUpperCase()==='ITEM'){key='ITEM|'+f[1];qty=Number(f[2])}
+  else if(pipes===3&&f[0].toUpperCase()==='TIMBER'){key='TIMBER|'+f[1]+'|'+lenText(f[2]);qty=Number(f[3])}
+  if(!(qty>0&&Number.isInteger(qty)&&qty<=999999))return {raw:t,why:'invalid quantity'};
+  const p=BYKEY.get(key.toUpperCase());
+  return p?{raw:t,p,qty}:{raw:t,why:'unknown product'};
+}
+
+/* Read raw scans from a Save CSV file (Raw scan column) or a Scan GI file (one scan per line) */
+function csvRows(text){
+  const out=[];let row=[],cell='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+    else if(c==='"')q=true;else if(c===','){row.push(cell);cell=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);out.push(row);row=[];cell=''}
+    else cell+=c}
+  if(cell!==''||row.length){row.push(cell);out.push(row)}
+  return out;
+}
+function rawScans(text){
+  text=text.replace(/^﻿/,'');
+  const rows=csvRows(text);
+  const head=rows[0]||[];const ri=head.findIndex(h=>h.trim().toLowerCase()==='raw scan');
+  if(ri>=0)return rows.slice(1).map(r=>r[ri]||'').filter(s=>s.trim());
+  return rows.map(r=>r.join(',')).filter(s=>s.trim());
+}
+
+let lastBuilt=false;
+function build(scans,source){
+  const tot=new Map(),bad=[];
+  for(const s of scans){const m=match(s);if(!m.p){bad.push(m);continue}
+    const o=tot.get(m.p.id)||{p:m.p,qty:0,packs:0};o.qty+=m.qty;o.packs++;tot.set(m.p.id,o)}
+  const order=[...tot.values()].sort((a,b)=>SHEETS.indexOf(a.p.sheet)-SHEETS.indexOf(b.p.sheet)||PRODUCTS.indexOf(a.p)-PRODUCTS.indexOf(b.p));
+  const now=new Date();
+  let h=`<h2>Desk scan sheet</h2><div class="meta">${esc(now.toLocaleDateString('en-AU'))} ${esc(now.toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}))} · ${esc(source)} · ${scans.length} scans · ${order.length} lines${bad.length?` · <b class="bad">${bad.length} not counted (see end)</b>`:''}</div>`;
+  let cur='';
+  for(const o of order){
+    if(o.p.sheet!==cur){cur=o.p.sheet;h+=`<h3>${esc(cur)}</h3>`}
+    const desc=o.p.desc+(o.p.len?' '+o.p.len+'m':'');
+    h+=`<div class="ln"><div class="d">${esc(desc)}<small>${o.packs} pack${o.packs>1?'s':''}</small></div>`+
+       `<div class="bc">${code128(o.p.code)}<span>${esc(o.p.code)}</span><em>Code</em></div>`+
+       `<div class="bc">${code128(String(o.qty))}<span>${o.qty}</span><em>Qty</em></div></div>`;
+  }
+  if(!order.length)h+='<p>No counted products in these scans.</p>';
+  if(bad.length)h+=`<h3 class="bad">Not counted (${bad.length})</h3><ul id="unk">${bad.map(b=>`<li>${esc(b.raw)} (${b.why})</li>`).join('')}</ul>`;
+  $('sheet').innerHTML=h;$('sheet').hidden=false;$('print').disabled=false;lastBuilt=true;
+  $('msg').textContent=`${order.length} lines from ${scans.length} scans.`+(bad.length?` ${bad.length} scans not counted.`:'');
+  $('msg').style.color=bad.length?'var(--bad)':'var(--ok)';
+}
+
+$('useLocal').addEventListener('click',()=>{
+  let rows=[];try{rows=JSON.parse(localStorage.getItem('sl_rows')||'[]')}catch(e){}
+  if(!rows.length){$('msg').textContent='No scans saved on this device. Open the count files instead.';$('msg').style.color='var(--bad)';return}
+  build(rows.slice().reverse().map(r=>r.raw||''),'scans on this device');
+});
+$('pick').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  let scans=[];for(const f of files)scans=scans.concat(rawScans(await f.text()));
+  build(scans,files.map(f=>f.name).join(', '));e.target.value='';
+});
+$('usePaste').addEventListener('click',()=>build($('paste').value.split(/\r?\n/).filter(s=>s.trim()),'pasted scans'));
+$('print').addEventListener('click',()=>window.print());
+window.__desk={match,code128,rawScans,build};
+}
+</script>
+</body>
+</html>
