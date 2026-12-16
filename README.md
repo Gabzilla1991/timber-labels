@@ -44,6 +44,7 @@ There is no server, no build step and no login. Each page is a single HTML file.
 - "Show differences only" is on by default. **Copy for Excel** copies the full comparison.
 
 ### Desk scan sheet (`desk.html`)
+- The scan log has a **Desk sheet** button that opens this page with that device's scans.
 - Load the count: **Use scans on this device**, open the *Save CSV* or *Save for Scan GI sheet* files (several are added together), or paste raw scans.
 - One line per product and length, grouped like the count sheets (STD Timber, Misc Timber, Flooring, Ply, DTL): description, then barcodes for the product code, the length in metres (timber only, e.g. `4.2`, `6`, `2.645`) and the total qty (pieces).
 - Products and Prostix codes come from the *Barcode totals* and *Barcode mapping* tabs of the Excel sheet (the `PRODUCTS` constant). Matching follows the Scan GI formulas. Scans that don't match are listed at the end.

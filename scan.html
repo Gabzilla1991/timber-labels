@@ -42,7 +42,7 @@ a{color:inherit}
 <div class="scanrow"><input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan here…" aria-label="Scan input"><div id="packsBox"><label for="packs">Packs</label><input id="packs" inputmode="numeric" autocomplete="off" value="1" aria-label="Packs for next scan"></div></div>
 <div class="quick" id="quick"><button type="button" data-n="2">×2</button><button type="button" data-n="3">×3</button><button type="button" data-n="5">×5</button><button type="button" data-n="10">×10</button><button type="button" data-n="20">×20</button></div>
 <div id="last"></div>
-<div class="row"><button id="copyGI" type="button">Save for Scan GI sheet</button><button id="copy" type="button">Copy full table</button><button id="csv" type="button">Save CSV</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
+<div class="row"><button id="copyGI" type="button">Save for Scan GI sheet</button><button id="copy" type="button">Copy full table</button><button id="csv" type="button">Save CSV</button><button id="desk" type="button">Desk sheet</button><button id="undo" type="button">Undo last</button><button id="clear" type="button">Clear all</button></div>
 
 <style>
 .sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
@@ -182,6 +182,7 @@ inp.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventD
 inp.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(flush,350)});
 document.addEventListener('click',e=>{if(!e.target.closest('button,a,input,summary'))inp.focus()});
 render();inp.focus();
+$('desk').addEventListener('click',()=>{location.href='desk.html?local=1'});
 }
 </script>
 </body>
