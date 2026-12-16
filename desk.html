@@ -62,7 +62,7 @@ textarea{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--li
 </div>
 <p class="hint" style="margin-top:8px">Files can be the <b>Save CSV</b> file or the <b>Save for Scan GI sheet</b> file from the scan log. Several files are added together. Or paste raw scans below, one per line.</p>
 <textarea id="paste" placeholder="90x35 | MGP10 | H2 | 4.2 | 144&#10;ITEM|7209292409|80" aria-label="Paste raw scans"></textarea>
-<div class="row"><button type="button" id="usePaste">Use pasted scans</button><button type="button" id="print" disabled>Print sheet</button></div>
+<div class="row"><button type="button" id="usePaste">Use pasted scans</button><button type="button" id="print" disabled>Print sheet</button><button type="button" id="save" disabled>Save sheet file</button></div>
 <div id="msg" role="status"></div>
 </div>
 </div>
@@ -300,7 +300,7 @@ function build(scans,source){
   }
   if(!order.length)h+='<p>No counted products in these scans.</p>';
   if(bad.length)h+=`<h3 class="bad">Not counted (${bad.length})</h3><ul id="unk">${bad.map(b=>`<li>${esc(b.raw)} (${b.why})</li>`).join('')}</ul>`;
-  $('sheet').innerHTML=h;$('sheet').hidden=false;$('print').disabled=false;lastBuilt=true;
+  $('sheet').innerHTML=h;$('sheet').hidden=false;$('print').disabled=false;$('save').disabled=false;lastBuilt=true;
   $('msg').textContent=`${order.length} lines from ${scans.length} scans.`+(bad.length?` ${bad.length} scans not counted.`:'');
   $('msg').style.color=bad.length?'var(--bad)':'var(--ok)';
 }
@@ -317,7 +317,18 @@ $('file').addEventListener('change',async e=>{
   build(scans,files.map(f=>f.name).join(', '));e.target.value='';
 });
 $('usePaste').addEventListener('click',()=>build($('paste').value.split(/\r?\n/).filter(s=>s.trim()),'pasted scans'));
-$('print').addEventListener('click',()=>window.print());
+$('print').addEventListener('click',()=>{
+  $('msg').textContent='If no print screen opened, this device can\'t print. Tap Save sheet file and print it from a PC.';$('msg').style.color='var(--mute)';
+  try{window.print()}catch(e){}
+});
+$('save').addEventListener('click',()=>{
+  const css=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n');
+  const html='<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Desk scan sheet</title><style>'+css+'</style></head><body><main><div id="sheet">'+$('sheet').innerHTML+'</div></main></body></html>';
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  const name='desk-sheet-'+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'.html';
+  const u=URL.createObjectURL(new Blob([html],{type:'text/html'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+  $('msg').textContent='Saved '+name+' to Downloads. Open it on the PC and press Ctrl+P.';$('msg').style.color='var(--ok)';
+});
 window.__desk={match,code128,rawScans,build};
 if(new URLSearchParams(location.search).has('local'))$('useLocal').click();
 }
